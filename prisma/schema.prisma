@@ -1,0 +1,300 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+  SUPPORT
+  FINANCE
+  RISK
+}
+
+enum TransactionStatus {
+  Pending
+  Successful
+  Failed
+  Reversed
+  Processing
+}
+
+enum TransactionType {
+  WalletFunding
+  BillPayment
+  InternalTransfer
+  BankTransfer
+  EsimPurchase
+  DollarCardFunding
+  DollarCardPurchase
+  DollarCardSpend
+  Savings
+  Loan
+  Investment
+  Refund
+  WalletAdjustment
+}
+
+enum BillCategory {
+  Airtime
+  Data
+  Electricity
+  CableTv
+  Internet
+  Education
+  Betting
+  Insurance
+}
+
+model User {
+  id                String         @id @default(cuid())
+  name              String
+  email             String         @unique
+  phone             String?        @unique
+  passwordHash      String
+  emailVerifiedAt   DateTime?
+  transactionPinHash String?
+  role              UserRole       @default(USER)
+  kycStatus         String         @default("Tier 1 verified")
+  referralCode      String         @unique
+  referredById      String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  wallet            Wallet?
+  transactions      Transaction[]
+  billPayments      BillPayment[]
+  esimOrders        EsimOrder[]
+  savings           Saving[]
+  loans             Loan[]
+  investments       Investment[]
+  notifications     Notification[]
+  dollarCards       DollarCard[]
+  referralsMade     Referral[]     @relation("Referrer")
+  referralsReceived Referral[]     @relation("Referred")
+}
+
+model DollarCard {
+  id          String   @id @default(cuid())
+  userId      String
+  cardName    String
+  last4       String
+  brand       String   @default("Visa")
+  currency    String   @default("USD")
+  balance     Decimal  @default(0) @db.Decimal(18, 2)
+  status      String   @default("Active")
+  providerRef String?
+  metadata    Json?
+  user        User     @relation(fields: [userId], references: [id])
+  transactions DollarCardTransaction[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model DollarCardTransaction {
+  id          String   @id @default(cuid())
+  cardId      String
+  userId      String
+  type        String
+  amountUsd   Decimal  @db.Decimal(18, 2)
+  amountNgn   Decimal? @db.Decimal(18, 2)
+  description String
+  status      String   @default("Successful")
+  metadata    Json?
+  card        DollarCard @relation(fields: [cardId], references: [id])
+  createdAt   DateTime @default(now())
+}
+
+model Wallet {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  balance   Decimal  @default(0) @db.Decimal(18, 2)
+  currency  String   @default("NGN")
+  locked    Decimal  @default(0) @db.Decimal(18, 2)
+  version   Int      @default(1)
+  user      User     @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Transaction {
+  id                String            @id @default(cuid())
+  userId            String
+  internalReference String            @unique
+  providerReference String?
+  idempotencyKey    String?           @unique
+  type              TransactionType
+  amount            Decimal           @db.Decimal(18, 2)
+  charges           Decimal           @default(0) @db.Decimal(18, 2)
+  commission        Decimal           @default(0) @db.Decimal(18, 2)
+  status            TransactionStatus @default(Pending)
+  narration         String
+  providerResponse  Json?
+  user              User              @relation(fields: [userId], references: [id])
+  billPayment       BillPayment?
+  esimOrder         EsimOrder?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+}
+
+model BillPayment {
+  id            String       @id @default(cuid())
+  userId        String
+  transactionId String       @unique
+  category      BillCategory
+  provider      String
+  productCode   String
+  customerId    String
+  customerName  String?
+  metadata      Json?
+  user          User         @relation(fields: [userId], references: [id])
+  transaction   Transaction  @relation(fields: [transactionId], references: [id])
+  createdAt     DateTime     @default(now())
+}
+
+model EsimOrder {
+  id              String       @id @default(cuid())
+  userId          String
+  transactionId   String       @unique
+  planCode        String
+  planName        String
+  country         String
+  region          String?
+  email           String
+  qrCodeDataUrl   String?
+  activationCode  String?
+  providerPayload Json?
+  temporary       Boolean      @default(false)
+  user            User         @relation(fields: [userId], references: [id])
+  transaction     Transaction  @relation(fields: [transactionId], references: [id])
+  createdAt       DateTime     @default(now())
+}
+
+model Saving {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  balance   Decimal  @default(0) @db.Decimal(18, 2)
+  target    Decimal? @db.Decimal(18, 2)
+  cadence   String
+  history   Json?
+  user      User     @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+}
+
+model Loan {
+  id            String   @id @default(cuid())
+  userId        String
+  offerName     String
+  principal     Decimal  @db.Decimal(18, 2)
+  outstanding   Decimal  @db.Decimal(18, 2)
+  interestRate  Decimal  @db.Decimal(6, 2)
+  repaymentInfo Json
+  status        String   @default("Offer")
+  user          User     @relation(fields: [userId], references: [id])
+  createdAt     DateTime @default(now())
+}
+
+model Investment {
+  id          String   @id @default(cuid())
+  userId      String
+  assetName   String
+  category    String
+  amount      Decimal  @db.Decimal(18, 2)
+  estimatedRoi Decimal @db.Decimal(6, 2)
+  metadata    Json?
+  user        User     @relation(fields: [userId], references: [id])
+  createdAt   DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String?
+  channel   String
+  title     String
+  body      String
+  readAt    DateTime?
+  user      User?    @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+}
+
+model Referral {
+  id         String   @id @default(cuid())
+  referrerId String
+  referredId String
+  reward     Decimal  @default(0) @db.Decimal(18, 2)
+  status     String   @default("Pending")
+  referrer   User     @relation("Referrer", fields: [referrerId], references: [id])
+  referred   User     @relation("Referred", fields: [referredId], references: [id])
+  createdAt  DateTime @default(now())
+}
+
+model Admin {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  scope     String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model SupportTicket {
+  id        String   @id @default(cuid())
+  userId    String?
+  subject   String
+  status    String   @default("Open")
+  priority  String   @default("Normal")
+  messages  Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  action    String
+  entity    String
+  entityId  String?
+  metadata  Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+}
+
+model ApiLog {
+  id          String   @id @default(cuid())
+  provider    String
+  endpoint    String
+  requestRef  String?
+  statusCode  Int?
+  durationMs  Int?
+  requestBody Json?
+  response    Json?
+  createdAt   DateTime @default(now())
+}
+
+model ProviderResponse {
+  id          String   @id @default(cuid())
+  provider    String
+  reference   String
+  status      String
+  rawPayload  Json
+  processedAt DateTime?
+  createdAt   DateTime @default(now())
+}
+
+model ProviderCredential {
+  id             String   @id @default(cuid())
+  provider       String   @unique
+  mode           String   @default("mock")
+  publicConfig   Json?
+  encryptedSecrets Json?
+  maskedSecrets  Json?
+  lastTestStatus String?
+  lastTestResult Json?
+  lastTestedAt   DateTime?
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
